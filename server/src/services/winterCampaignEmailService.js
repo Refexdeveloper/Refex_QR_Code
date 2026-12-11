@@ -1,6 +1,7 @@
 const { Op } = require("sequelize");
 const { WinterCampaignSubmission } = require("../models");
 const { sendMail } = require("./smtpService");
+const winterCampaigns = require("./winterCampaigns");
 
 const LOGO_URL = "https://refexrenewables.com/img/logo.png";
 
@@ -107,7 +108,9 @@ async function sendSpinThankYou(entry) {
   const prizeLabel =
     entry.prize_code === "bumper"
       ? "Participation in weekly bumper draw"
-      : entry.prize_label || "your result";
+      : winterCampaigns.publicPrizeLabel(entry.prize_code, entry.campaign) ||
+        entry.prize_label ||
+        "your result";
   const note = prizeNote(entry.prize_code, prizeLabel);
   const airport = entry.campaign === "srinagar" ? "Srinagar Airport" : "Pune Airport";
   const content = {

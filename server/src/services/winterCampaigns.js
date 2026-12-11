@@ -18,16 +18,19 @@ function airportName(campaign) {
   return key(campaign) === "srinagar" ? "Srinagar Airport" : "Pune Airport";
 }
 
+function publicPrizeLabel(code, campaign) {
+  if (key(campaign) !== "srinagar") return null;
+  if (code === "win_7000") return "2nd Bumper Prize: ₹15,000";
+  if (code === "win_10000") return "1st Bumper Prize: ₹25,000";
+  return null;
+}
+
 function applyPrizeLabels(prizes, campaign) {
   if (key(campaign) !== "srinagar") return prizes;
   return prizes.map((prize) => {
-    if (prize.code === "win_7000") {
-      return { ...prize, label: "2nd Bumper Prize: ₹15,000", shortLabel: "₹15,000" };
-    }
-    if (prize.code === "win_10000") {
-      return { ...prize, label: "1st Bumper Prize: ₹25,000", shortLabel: "₹25,000" };
-    }
-    return prize;
+    const label = publicPrizeLabel(prize.code, campaign);
+    if (!label) return prize;
+    return { ...prize, label, shortLabel: prize.code === "win_7000" ? "₹15,000" : "₹25,000" };
   });
 }
 
@@ -58,5 +61,6 @@ module.exports = {
   cookieName,
   airportName,
   applyPrizeLabels,
+  publicPrizeLabel,
   ensureSettings,
 };

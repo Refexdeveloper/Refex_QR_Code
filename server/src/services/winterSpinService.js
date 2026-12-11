@@ -292,7 +292,7 @@ function campaignClosedMessage() {
 
 function mapEntry(entry) {
   if (!entry) return null;
-  const prize = PRIZE_BY_CODE[entry.prize_code];
+  const prize = prizeByCode(entry.prize_code, entry.campaign);
   return {
     prizeCode: entry.prize_code,
     prizeLabel: prize ? prize.label : entry.prize_label,

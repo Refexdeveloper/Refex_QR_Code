@@ -74,10 +74,20 @@ export const WHEEL_SEGMENTS = [
 
 const SRINAGAR_WHEEL_SEGMENTS = WHEEL_SEGMENTS.map((segment) => {
   if (segment.code === 'win_7000') {
-    return { ...segment, label: '2nd Bumper\nPrize\n₹15,000', badge: '2nd bumper prize' };
+    return {
+      ...segment,
+      label: '2nd Bumper\nPrize\n₹15,000',
+      resultLabel: '2nd Bumper Prize: ₹15,000',
+      badge: '2nd bumper prize',
+    };
   }
   if (segment.code === 'win_10000') {
-    return { ...segment, label: '1st Bumper\nPrize\n₹25,000', badge: '1st bumper prize' };
+    return {
+      ...segment,
+      label: '1st Bumper\nPrize\n₹25,000',
+      resultLabel: '1st Bumper Prize: ₹25,000',
+      badge: '1st bumper prize',
+    };
   }
   return segment;
 });

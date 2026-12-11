@@ -16,7 +16,8 @@ export default function PrizeResult({ entry, alreadySpun, campaign = 'pune' }) {
   if (!entry) return null;
 
   const meta = getPrizeMeta(entry.prizeCode, campaign);
-  const isNamedBumper = /bumper prize/i.test(entry.prizeLabel || '');
+  const prizeLabel = meta.resultLabel || entry.prizeLabel;
+  const isNamedBumper = Boolean(meta.resultLabel) || /bumper prize/i.test(prizeLabel || '');
   const isCashWin = !isNamedBumper && ['win_2000', 'win_5000', 'win_7000', 'win_10000'].includes(entry.prizeCode);
   const isBumper = entry.prizeCode === 'bumper';
   const isBetterLuck = entry.prizeCode === 'better_luck';
@@ -142,7 +143,7 @@ export default function PrizeResult({ entry, alreadySpun, campaign = 'pune' }) {
           lineHeight: 1.35,
         }}
       >
-        {entry.prizeLabel}
+        {prizeLabel}
       </Typography>
 
       <Stack spacing={0.75} sx={{ mt: { xs: 2, sm: 2.5 }, color: alpha('#fff', 0.8), maxWidth: 340, px: 1 }}>
