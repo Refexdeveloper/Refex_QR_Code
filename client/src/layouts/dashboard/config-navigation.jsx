@@ -28,9 +28,13 @@ export const adminSidebarNav = [
   },
   {
     title: 'Winter Carnival',
-    path: '/carnival/review',
+    path: '/carnival/pune',
     section: SECTIONS.campaign,
     icon: icon('ic_analytics'),
+    children: [
+      { title: 'Pune', path: '/carnival/pune' },
+      { title: 'Srinagar', path: '/carnival/srinagar' },
+    ],
   },
   {
     title: 'Administration',
@@ -52,7 +56,7 @@ export const sectionSubNav = {
     { title: 'Smart Link', path: '/qr_code/smart_link' },
     { title: 'Design QR', path: '/qr_code/design_qr' },
   ],
-  [SECTIONS.campaign]: [{ title: 'Entries and winners', path: '/carnival/review' }],
+  [SECTIONS.campaign]: [],
   [SECTIONS.administration]: [
     { title: 'User Management', path: '/users/list' },
     { title: 'SMTP Configuration', path: '/users/smtp-config' },

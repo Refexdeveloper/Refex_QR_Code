@@ -67,3 +67,31 @@ export const DEFAULT_FORM_COPY = {
   securityHint: 'Type the characters in the image.',
   submitLabel: 'Submit',
 };
+
+function mapSrinagarCopy(value) {
+  if (Array.isArray(value)) return value.map(mapSrinagarCopy);
+  if (typeof value !== 'string') return value;
+  return value
+    .replaceAll('Pune International Airport', 'Srinagar Airport')
+    .replaceAll('Pune Airport', 'Srinagar Airport')
+    .replaceAll(
+      'a gift worth up to ₹2,000, ₹5,000, ₹7,000, or ₹10,000',
+      'a gift worth up to ₹2,000 or ₹5,000, a 2nd Bumper Prize of ₹15,000, or a 1st Bumper Prize of ₹25,000'
+    )
+    .replaceAll(
+      'gifts worth up to ₹2,000, ₹5,000, ₹7,000, or ₹10,000',
+      'gifts worth up to ₹2,000 or ₹5,000, a 2nd Bumper Prize of ₹15,000, or a 1st Bumper Prize of ₹25,000'
+    )
+    .replaceAll(
+      'The first two do not include an instant gift. All three remain eligible for the weekly bumper lucky draw.',
+      'Better Luck Next Time and Participation in weekly bumper draw do not include an instant gift. Every result remains eligible for the weekly bumper lucky draw.'
+    );
+}
+
+const SRINAGAR_FORM_COPY = Object.fromEntries(
+  Object.entries(DEFAULT_FORM_COPY).map(([key, value]) => [key, mapSrinagarCopy(value)])
+);
+
+export function formCopyFor(campaign) {
+  return campaign === 'srinagar' ? SRINAGAR_FORM_COPY : DEFAULT_FORM_COPY;
+}

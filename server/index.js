@@ -101,6 +101,13 @@ async function dropUniqueIndexes(qi, table, wantedSets) {
   }
 }
 
+async function dropIndexByName(qi, table, name) {
+  const indexes = await qi.showIndex(table);
+  if (!indexes.some((index) => index.name === name)) return;
+  await qi.removeIndex(table, name);
+  console.log(`Removed index ${name} on ${table}`);
+}
+
 async function ensureUniqueIndex(qi, table, fields, name) {
   const indexes = await qi.showIndex(table);
   const exists = indexes.some((index) => {
@@ -113,8 +120,32 @@ async function ensureUniqueIndex(qi, table, fields, name) {
   console.log(`Added unique index ${name} on ${table}`);
 }
 
+async function addCampaignColumn(qi, table) {
+  const described = await qi.describeTable(table);
+  if (described.campaign) return;
+  await qi.addColumn(table, "campaign", {
+    type: Sequelize.DataTypes.STRING(20),
+    allowNull: false,
+    defaultValue: "pune",
+  });
+  console.log(`Added ${table}.campaign column`);
+}
+
 async function prepareWinterOutletSchema() {
   const qi = sequelize.getQueryInterface();
+  const campaignTables = [
+    "winter_campaign_submissions",
+    "winter_spin_entries",
+    "winter_spin_tokens",
+    "winter_spin_weekly_stock",
+  ];
+  for (const table of campaignTables) {
+    try {
+      await addCampaignColumn(qi, table);
+    } catch (error) {
+      console.warn(`Campaign column for ${table} skipped:`, error.message);
+    }
+  }
   const spinTable = await qi.describeTable("winter_spin_entries");
   const tokenTable = await qi.describeTable("winter_spin_tokens");
   if (!spinTable.token) {
@@ -203,6 +234,32 @@ async function prepareWinterOutletSchema() {
     "winter_spin_entries",
     ["submission_id"],
     "winter_spin_submission_unique"
+  );
+  await dropUniqueIndexes(qi, "winter_campaign_submissions", [
+    ["email", "outlet"],
+    ["phone", "outlet"],
+  ]);
+  await dropIndexByName(qi, "winter_campaign_submissions", "winter_campaign_email_outlet_unique");
+  await dropIndexByName(qi, "winter_campaign_submissions", "winter_campaign_phone_outlet_unique");
+  await ensureUniqueIndex(
+    qi,
+    "winter_campaign_submissions",
+    ["campaign", "email", "outlet"],
+    "winter_campaign_email_outlet_campaign"
+  );
+  await ensureUniqueIndex(
+    qi,
+    "winter_campaign_submissions",
+    ["campaign", "phone", "outlet"],
+    "winter_campaign_phone_outlet_campaign"
+  );
+  await dropUniqueIndexes(qi, "winter_spin_weekly_stock", [["week_key", "prize_code"]]);
+  await dropIndexByName(qi, "winter_spin_weekly_stock", "winter_spin_week_prize_unique");
+  await ensureUniqueIndex(
+    qi,
+    "winter_spin_weekly_stock",
+    ["campaign", "week_key", "prize_code"],
+    "winter_spin_week_prize_campaign"
   );
   console.log("Winter campaign outlet entry rules are in place");
 }

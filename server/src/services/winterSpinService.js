@@ -1,6 +1,7 @@
 const crypto = require("crypto");
 const { Op } = require("sequelize");
 const winterCampaignEmailService = require("./winterCampaignEmailService");
+const winterCampaigns = require("./winterCampaigns");
 const {
   sequelize,
   WinterSpinEntry,
@@ -89,8 +90,15 @@ const EST_SPINS_PER_DAY = Number(process.env.WINTER_SPIN_EST_SPINS_PER_DAY || 50
 const PACE_SAMPLE_SPINS = 8;
 const CAPPED_PRIZE_CODES = PRIZES.filter((prize) => prize.weeklyCap != null).map((prize) => prize.code);
 const INTERVAL_PRIZES = PRIZES.filter((prize) => prize.intervalDays);
+const configCache = {};
 
-let configCache = null;
+function prizesFor(campaign) {
+  return winterCampaigns.applyPrizeLabels(PRIZES, campaign);
+}
+
+function prizeByCode(code, campaign = "pune") {
+  return prizesFor(campaign).find((prize) => prize.code === code) || null;
+}
 
 function builtinCaps() {
   const caps = {};
@@ -144,29 +152,20 @@ function rowToConfig(row) {
   };
 }
 
-async function getCampaignConfig() {
-  if (configCache) return configCache;
+async function getCampaignConfig(campaign = "pune") {
+  const place = winterCampaigns.key(campaign);
+  if (configCache[place]) return configCache[place];
   const fallback = fallbackConfig();
   try {
-    let row = await WinterCampaignSetting.findByPk(1);
-    if (!row) {
-      row = await WinterCampaignSetting.create({
-        id: 1,
-        start_date: fallback.startDate,
-        end_date: fallback.endDate,
-        est_spins_per_day: fallback.estSpinsPerDay,
-        default_caps: JSON.stringify(fallback.defaultCaps),
-        updated_at: new Date(),
-      });
-    }
-    if (await migrateLegacyGiftRules(row)) {
+    const row = await winterCampaigns.ensureSettings(WinterCampaignSetting, place);
+    if (await migrateLegacyGiftRules(row, place)) {
       await row.reload();
     }
-    configCache = rowToConfig(row);
+    configCache[place] = rowToConfig(row);
   } catch (error) {
     return fallback;
   }
-  return configCache;
+  return configCache[place];
 }
 
 function readStoredCaps(raw) {
@@ -180,7 +179,7 @@ function readStoredCaps(raw) {
   }
 }
 
-async function migrateLegacyGiftRules(row) {
+async function migrateLegacyGiftRules(row, campaign = "pune") {
   const stored = readStoredCaps(row.default_caps);
   const legacy =
     stored &&
@@ -198,6 +197,7 @@ async function migrateLegacyGiftRules(row) {
     { cap: 3 },
     {
       where: {
+        campaign: winterCampaigns.key(campaign),
         week_key: getWeekKey(),
         prize_code: ["win_2000", "win_5000"],
         cap: 2,
@@ -207,8 +207,9 @@ async function migrateLegacyGiftRules(row) {
   return true;
 }
 
-function clearCampaignConfigCache() {
-  configCache = null;
+function clearCampaignConfigCache(campaign) {
+  if (campaign) delete configCache[winterCampaigns.key(campaign)];
+  else Object.keys(configCache).forEach((place) => delete configCache[place]);
 }
 
 function getIstParts(date = new Date()) {
@@ -251,8 +252,8 @@ function getIstDateString(date = new Date()) {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
-async function isCampaignActive(date = new Date()) {
-  const config = await getCampaignConfig();
+async function isCampaignActive(date = new Date(), campaign = "pune") {
+  const config = await getCampaignConfig(campaign);
   return getIstDateString(date) <= config.endDate;
 }
 
@@ -301,7 +302,7 @@ function mapEntry(entry) {
   };
 }
 
-async function openSpinSession(token) {
+async function openSpinSession(token, campaign = "pune") {
   const cleanToken = normalizeToken(token);
   if (!cleanToken) {
     return { ok: false, status: 403, message: "Access denied." };
@@ -309,6 +310,9 @@ async function openSpinSession(token) {
 
   const record = await WinterSpinToken.findOne({ where: { token: cleanToken } });
   if (!record) {
+    return { ok: false, status: 403, message: "Access denied." };
+  }
+  if (winterCampaigns.key(record.campaign || "pune") !== winterCampaigns.key(campaign)) {
     return { ok: false, status: 403, message: "Access denied." };
   }
   if (record.expires_at && new Date(record.expires_at).getTime() < Date.now()) {
@@ -320,6 +324,7 @@ async function openSpinSession(token) {
     cleanName: normalizeName(record.name),
     cleanPhone: record.phone,
     cleanToken: record.token,
+    campaign: winterCampaigns.key(record.campaign || "pune"),
   };
 }
 
@@ -373,19 +378,21 @@ function shouldAwardCash(remainingSlots, spinsSoFar, date = new Date(), estSpins
   return crypto.randomInt(0, scale) < threshold;
 }
 
-function pickOpenOutcome() {
+function pickOpenOutcome(campaign = "pune") {
   return crypto.randomInt(0, 2) === 0
-    ? PRIZE_BY_CODE.better_luck
-    : PRIZE_BY_CODE.bumper;
+    ? prizeByCode("better_luck", campaign)
+    : prizeByCode("bumper", campaign);
 }
 
-async function ensureWeeklyStock(weekKey, transaction) {
-  const config = await getCampaignConfig();
+async function ensureWeeklyStock(weekKey, transaction, campaign = "pune") {
+  const place = winterCampaigns.key(campaign);
+  const config = await getCampaignConfig(place);
   const capped = PRIZES.filter((prize) => prize.weeklyCap != null);
   for (const prize of capped) {
     await WinterSpinWeeklyStock.findOrCreate({
-      where: { week_key: weekKey, prize_code: prize.code },
+      where: { campaign: place, week_key: weekKey, prize_code: prize.code },
       defaults: {
+        campaign: place,
         week_key: weekKey,
         prize_code: prize.code,
         cap: config.defaultCaps[prize.code] ?? prize.weeklyCap,
@@ -396,18 +403,19 @@ async function ensureWeeklyStock(weekKey, transaction) {
   }
 }
 
-async function consumeWeeklyStock(weekKey, prizeCode, transaction) {
-  const prize = PRIZE_BY_CODE[prizeCode];
+async function consumeWeeklyStock(weekKey, prizeCode, transaction, campaign = "pune") {
+  const prize = prizeByCode(prizeCode, campaign);
   if (!prize || prize.weeklyCap == null) return true;
 
   const [, meta] = await sequelize.query(
     `UPDATE winter_spin_weekly_stock
      SET used = used + 1
-     WHERE week_key = :weekKey
+     WHERE campaign = :campaign
+       AND week_key = :weekKey
        AND prize_code = :prizeCode
        AND used < cap`,
     {
-      replacements: { weekKey, prizeCode },
+      replacements: { campaign: winterCampaigns.key(campaign), weekKey, prizeCode },
       transaction,
     }
   );
@@ -447,44 +455,47 @@ function shouldAwardInterval(daysLeftIncludingToday, estSpinsPerDay) {
   return crypto.randomInt(0, scale) < threshold;
 }
 
-async function lockIntervalAwardDate(prize, transaction) {
+async function lockIntervalAwardDate(prize, transaction, campaign = "pune") {
+  const place = winterCampaigns.key(campaign);
   const [row] = await WinterSpinWeeklyStock.findOrCreate({
-    where: { week_key: "interval", prize_code: prize.code },
-    defaults: { week_key: "interval", prize_code: prize.code, cap: 1, used: 0 },
+    where: { campaign: place, week_key: "interval", prize_code: prize.code },
+    defaults: { campaign: place, week_key: "interval", prize_code: prize.code, cap: 1, used: 0 },
     transaction,
   });
   await row.reload({ transaction, lock: transaction.LOCK.UPDATE });
   const latest = await WinterSpinEntry.findOne({
-    where: { prize_code: prize.code },
+    where: { campaign: place, prize_code: prize.code },
     order: [["spun_at", "DESC"]],
     transaction,
   });
   return latest?.spun_at ? getIstDateString(new Date(latest.spun_at)) : null;
 }
 
-async function pickSecurePrize(weekKey, transaction) {
-  await ensureWeeklyStock(weekKey, transaction);
+async function pickSecurePrize(weekKey, transaction, campaign = "pune") {
+  const place = winterCampaigns.key(campaign);
+  await ensureWeeklyStock(weekKey, transaction, place);
 
   const stocks = await WinterSpinWeeklyStock.findAll({
-    where: { week_key: weekKey },
+    where: { campaign: place, week_key: weekKey },
     transaction,
     lock: transaction.LOCK.UPDATE,
   });
-  const config = await getCampaignConfig();
+  const config = await getCampaignConfig(place);
   const today = getIstDateString();
   const spinsSoFar = await WinterSpinEntry.count({
-    where: { week_key: weekKey },
+    where: { campaign: place, week_key: weekKey },
     transaction,
   });
 
   const dueIntervals = [];
   const openIntervals = [];
   for (const prize of INTERVAL_PRIZES) {
-    const lastIso = await lockIntervalAwardDate(prize, transaction);
+    const labeled = prizeByCode(prize.code, place);
+    const lastIso = await lockIntervalAwardDate(prize, transaction, place);
     const window = intervalWindow(lastIso, today, prize.intervalDays, config.startDate);
     if (!window.eligible) continue;
-    if (window.daysLeftIncludingToday <= 1) dueIntervals.push(prize);
-    else openIntervals.push({ prize, daysLeft: window.daysLeftIncludingToday });
+    if (window.daysLeftIncludingToday <= 1) dueIntervals.push(labeled);
+    else openIntervals.push({ prize: labeled, daysLeft: window.daysLeftIncludingToday });
   }
   if (dueIntervals.length) {
     return dueIntervals[crypto.randomInt(0, dueIntervals.length)];
@@ -492,7 +503,7 @@ async function pickSecurePrize(weekKey, transaction) {
 
   let cashChoices = stocks
     .map((row) => ({
-      prize: PRIZE_BY_CODE[row.prize_code],
+      prize: prizeByCode(row.prize_code, place),
       weight: Number(row.cap) - Number(row.used),
     }))
     .filter((row) => row.prize && row.prize.weeklyCap != null && row.weight > 0);
@@ -520,13 +531,13 @@ async function pickSecurePrize(weekKey, transaction) {
       weeklyPick = null;
       if (!picked?.prize) break;
       chosen.add(picked.prize.code);
-      const ok = await consumeWeeklyStock(weekKey, picked.prize.code, transaction);
+      const ok = await consumeWeeklyStock(weekKey, picked.prize.code, transaction, place);
       if (ok) return picked.prize;
       cashChoices = cashChoices.filter((row) => row.prize.code !== picked.prize.code);
     }
   }
 
-  return pickOpenOutcome();
+  return pickOpenOutcome(place);
 }
 
 /**
@@ -617,9 +628,10 @@ function buildSpinPath(name, phone, token) {
   )}&token=${encodeURIComponent(token)}`;
 }
 
-function spinScopeFor(phone, outlet) {
+function spinScopeFor(phone, outlet, campaign = "pune") {
   const cleanOutlet = String(outlet || "").trim();
-  return cleanOutlet ? `${phone}::${cleanOutlet}` : phone;
+  const identity = cleanOutlet ? `${phone}::${cleanOutlet}` : phone;
+  return `${winterCampaigns.key(campaign)}::${identity}`;
 }
 
 function tokenResult(record, reused) {
@@ -679,7 +691,8 @@ async function findScopedEntry(access, transaction, lock) {
  * Create or reuse a spin token. Used by our public campaign form.
  * A submission id keeps the spin tied to that outlet entry.
  */
-async function mintSpinAccess({ name, phone, outlet, submissionId }) {
+async function mintSpinAccess({ name, phone, outlet, submissionId, campaign = "pune" }) {
+  const place = winterCampaigns.key(campaign);
   const cleanName = normalizeName(name);
   const cleanPhone = normalizePhone(phone);
 
@@ -693,7 +706,7 @@ async function mintSpinAccess({ name, phone, outlet, submissionId }) {
       message: "A valid mobile number is required.",
     };
   }
-  if (!(await isCampaignActive())) {
+  if (!(await isCampaignActive(new Date(), place))) {
     return {
       ok: false,
       status: 403,
@@ -718,7 +731,12 @@ async function mintSpinAccess({ name, phone, outlet, submissionId }) {
     }
   } else {
     const existing = await WinterSpinToken.findOne({
-      where: { phone: cleanPhone, used_at: null, submission_id: { [Op.is]: null } },
+      where: {
+        campaign: place,
+        phone: cleanPhone,
+        used_at: null,
+        submission_id: { [Op.is]: null },
+      },
       order: [["id", "DESC"]],
     });
     if (
@@ -736,6 +754,7 @@ async function mintSpinAccess({ name, phone, outlet, submissionId }) {
     token,
     name: cleanName,
     phone: cleanPhone,
+    campaign: place,
     outlet: cleanOutlet,
     submission_id: submissionId || null,
     created_at: new Date(),
@@ -749,8 +768,8 @@ async function mintSpinAccess({ name, phone, outlet, submissionId }) {
 /**
  * Trusted server-to-server issue. The public form uses mintSpinAccess directly.
  */
-async function getSessionStatus(token) {
-  const session = await openSpinSession(token);
+async function getSessionStatus(token, campaign = "pune") {
+  const session = await openSpinSession(token, campaign);
   if (!session.ok) return { ok: false, status: session.status, error: session.message };
   return getStatus({
     phone: session.cleanPhone,
@@ -759,8 +778,8 @@ async function getSessionStatus(token) {
   });
 }
 
-async function spinSession({ token, ip, userAgent }) {
-  const session = await openSpinSession(token);
+async function spinSession({ token, ip, userAgent, campaign = "pune" }) {
+  const session = await openSpinSession(token, campaign);
   if (!session.ok) return { ok: false, status: session.status, message: session.message };
   return spinOnce({
     name: session.cleanName,
@@ -797,8 +816,9 @@ async function getStatus({ phone, name, token }) {
   }
 
   const entry = await findScopedEntry(access);
+  const place = winterCampaigns.key(access.tokenRecord?.campaign || "pune");
   const weekKey = getWeekKey();
-  const config = await getCampaignConfig();
+  const config = await getCampaignConfig(place);
   const campaignActive = getIstDateString() <= config.endDate;
 
   return {
@@ -809,7 +829,7 @@ async function getStatus({ phone, name, token }) {
     weekKey,
     alreadySpun: Boolean(entry),
     entry: mapEntry(entry),
-    segments: PRIZES.map((p) => ({
+    segments: prizesFor(place).map((p) => ({
       code: p.code,
       label: p.shortLabel,
       isWin: p.isWin,
@@ -829,8 +849,9 @@ async function spinOnce({ name, phone, token, ip, userAgent }) {
   }
 
   const { cleanName, cleanPhone, cleanToken } = access;
+  const place = winterCampaigns.key(access.tokenRecord?.campaign || "pune");
 
-  if (!(await isCampaignActive())) {
+  if (!(await isCampaignActive(new Date(), place))) {
     return {
       ok: false,
       status: 403,
@@ -871,16 +892,17 @@ async function spinOnce({ name, phone, token, ip, userAgent }) {
         }
       }
 
-      const prize = await pickSecurePrize(weekKey, transaction);
+      const prize = await pickSecurePrize(weekKey, transaction, place);
       const outlet = String(lockedToken.outlet || "").trim() || null;
 
       const entry = await WinterSpinEntry.create(
         {
           name: cleanName,
           phone: cleanPhone,
+          campaign: place,
           outlet,
           submission_id: lockedToken.submission_id || null,
-          spin_scope: spinScopeFor(cleanPhone, outlet),
+          spin_scope: spinScopeFor(cleanPhone, outlet, place),
           token: cleanToken,
           prize_code: prize.code,
           prize_label: prize.label,
@@ -977,14 +999,15 @@ function readWholeCount(value, label) {
   return { ok: true, value: count };
 }
 
-async function buildSpinDesk(weekKey) {
-  const config = await getCampaignConfig();
+async function buildSpinDesk(weekKey, campaign = "pune") {
+  const place = winterCampaigns.key(campaign);
+  const config = await getCampaignConfig(place);
   const currentWeek = getWeekKey();
-  const stocks = await WinterSpinWeeklyStock.findAll({ where: { week_key: weekKey } });
+  const stocks = await WinterSpinWeeklyStock.findAll({ where: { campaign: place, week_key: weekKey } });
   const stockByCode = Object.fromEntries(stocks.map((row) => [row.prize_code, row]));
   const awardedRows = await WinterSpinEntry.findAll({
     attributes: ["prize_code", [sequelize.fn("COUNT", sequelize.col("id")), "total"]],
-    where: { week_key: weekKey },
+    where: { campaign: place, week_key: weekKey },
     group: ["prize_code"],
     raw: true,
   });
@@ -994,7 +1017,7 @@ async function buildSpinDesk(weekKey) {
   const intervalCodes = INTERVAL_PRIZES.map((prize) => prize.code);
   const intervalAwards = intervalCodes.length
     ? await WinterSpinEntry.findAll({
-        where: { prize_code: intervalCodes },
+        where: { campaign: place, prize_code: intervalCodes },
         attributes: ["prize_code", "spun_at"],
         order: [["spun_at", "DESC"]],
       })
@@ -1020,7 +1043,8 @@ async function buildSpinDesk(weekKey) {
     estSpinsPerDay: config.estSpinsPerDay,
     campaignActive: getIstDateString() <= config.endDate,
     defaultCaps: config.defaultCaps,
-    prizes: PRIZES.map((prize) => {
+    campaign: place,
+    prizes: prizesFor(place).map((prize) => {
       const awarded = awardedByCode[prize.code] || 0;
       if (prize.intervalDays) {
         const window = intervalWindow(
@@ -1070,14 +1094,14 @@ async function buildSpinDesk(weekKey) {
   };
 }
 
-async function getSpinDesk(weekInput) {
+async function getSpinDesk(weekInput, campaign = "pune") {
   const weekKey = resolveWeekKey(weekInput);
   if (!weekKey) return { ok: false, status: 400, message: "Choose a valid week." };
-  return { ok: true, desk: await buildSpinDesk(weekKey) };
+  return { ok: true, desk: await buildSpinDesk(weekKey, campaign) };
 }
 
-async function getCampaignPeriod() {
-  const config = await getCampaignConfig();
+async function getCampaignPeriod(campaign = "pune") {
+  const config = await getCampaignConfig(campaign);
   return {
     startDate: config.startDate,
     endDate: config.endDate,
@@ -1087,7 +1111,7 @@ async function getCampaignPeriod() {
   };
 }
 
-async function saveCampaignSettings(body) {
+async function saveCampaignSettings(body, campaign = "pune") {
   const startDate = String(body.startDate || "").trim();
   const endDate = String(body.endDate || "").trim();
   if (!isRealIsoDate(startDate) || !isRealIsoDate(endDate)) {
@@ -1103,8 +1127,9 @@ async function saveCampaignSettings(body) {
   }
 
   const caps = {};
+  const place = winterCampaigns.key(campaign);
   for (const code of CAPPED_PRIZE_CODES) {
-    const prize = PRIZE_BY_CODE[code];
+    const prize = prizeByCode(code, place);
     const count = readWholeCount(body.defaultCaps?.[code], prize.shortLabel);
     if (!count.ok) return { ok: false, status: 400, message: count.message };
     caps[code] = count.value;
@@ -1117,23 +1142,25 @@ async function saveCampaignSettings(body) {
     default_caps: JSON.stringify(caps),
     updated_at: new Date(),
   };
-  const existing = await WinterCampaignSetting.findByPk(1);
-  if (existing) await existing.update(payload);
-  else await WinterCampaignSetting.create({ id: 1, ...payload });
-  clearCampaignConfigCache();
+  const existing = await winterCampaigns.ensureSettings(WinterCampaignSetting, place);
+  await existing.update(payload);
+  clearCampaignConfigCache(place);
   const weekKey = resolveWeekKey(body.weekKey) || getWeekKey();
-  return { ok: true, message: "Contest settings saved.", desk: await buildSpinDesk(weekKey) };
+  return { ok: true, message: "Contest settings saved.", desk: await buildSpinDesk(weekKey, place) };
 }
 
-async function saveWeekStock({ weekKey: weekInput, caps }) {
+async function saveWeekStock({ weekKey: weekInput, caps }, campaign = "pune") {
+  const place = winterCampaigns.key(campaign);
   const weekKey = resolveWeekKey(weekInput);
   if (!weekKey) return { ok: false, status: 400, message: "Choose a valid week." };
 
-  const existing = await WinterSpinWeeklyStock.findAll({ where: { week_key: weekKey } });
+  const existing = await WinterSpinWeeklyStock.findAll({
+    where: { campaign: place, week_key: weekKey },
+  });
   const byCode = Object.fromEntries(existing.map((row) => [row.prize_code, row]));
   const nextCaps = {};
   for (const code of CAPPED_PRIZE_CODES) {
-    const prize = PRIZE_BY_CODE[code];
+    const prize = prizeByCode(code, place);
     const count = readWholeCount(caps?.[code], prize.shortLabel);
     if (!count.ok) return { ok: false, status: 400, message: count.message };
     const used = byCode[code] ? Number(byCode[code].used) : 0;
@@ -1154,14 +1181,14 @@ async function saveWeekStock({ weekKey: weekInput, caps }) {
         await row.update({ cap: nextCaps[code] }, { transaction });
       } else {
         await WinterSpinWeeklyStock.create(
-          { week_key: weekKey, prize_code: code, cap: nextCaps[code], used: 0 },
+          { campaign: place, week_key: weekKey, prize_code: code, cap: nextCaps[code], used: 0 },
           { transaction }
         );
       }
     }
   });
 
-  return { ok: true, message: "This week's prize counts are saved.", desk: await buildSpinDesk(weekKey) };
+  return { ok: true, message: "This week's prize counts are saved.", desk: await buildSpinDesk(weekKey, place) };
 }
 
 module.exports = {

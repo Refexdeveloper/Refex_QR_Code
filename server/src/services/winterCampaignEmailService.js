@@ -12,7 +12,10 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
-function prizeNote(prizeCode) {
+function prizeNote(prizeCode, prizeLabel) {
+  if (/bumper prize/i.test(prizeLabel || "")) {
+    return "This is a bumper prize. Show this email to the store manager so it can be confirmed with the Refex Floor Manager before handover.";
+  }
   if (prizeCode === "better_luck") {
     return "This spin does not include an instant gift, and you remain eligible for the weekly bumper lucky draw.";
   }
@@ -25,7 +28,7 @@ function prizeNote(prizeCode) {
   return "";
 }
 
-function buildThankYouHtml({ name, prizeLabel, note }) {
+function buildThankYouHtml({ name, prizeLabel, note, airport }) {
   const safeName = escapeHtml(name || "there");
   const safePrize = escapeHtml(prizeLabel || "your result");
   const safeNote = escapeHtml(note);
@@ -39,7 +42,7 @@ function buildThankYouHtml({ name, prizeLabel, note }) {
     </div>
     <h2 style="color:#1a1a1a;margin:0 0 16px 0;font-size:20px;">Thank you for participating</h2>
     <p style="color:#333;margin:0 0 12px 0;line-height:1.5;">Hello ${safeName},</p>
-    <p style="color:#333;margin:0 0 12px 0;line-height:1.5;">Thank you for participating in the Refex Winter Carnival at Pune Airport.</p>
+    <p style="color:#333;margin:0 0 12px 0;line-height:1.5;">Thank you for participating in the Refex Winter Carnival at ${escapeHtml(airport || "Pune Airport")}.</p>
     <p style="color:#333;margin:0 0 12px 0;line-height:1.5;"><strong>Your spin result:</strong> ${safePrize}</p>
     ${safeNote ? `<p style="color:#333;margin:0 0 16px 0;line-height:1.5;">${safeNote}</p>` : ""}
     <p style="color:#9ca3af;margin:24px 0 0 0;font-size:12px;line-height:1.5;text-align:center;">
@@ -50,7 +53,7 @@ function buildThankYouHtml({ name, prizeLabel, note }) {
 </html>`;
 }
 
-function buildThankYouText({ name, prizeLabel, note }) {
+function buildThankYouText({ name, prizeLabel, note, airport }) {
   const safeName = String(name || "there").replace(/[\r\n]/g, " ");
   const safePrize = String(prizeLabel || "your result").replace(/[\r\n]/g, " ");
   return [
@@ -58,7 +61,7 @@ function buildThankYouText({ name, prizeLabel, note }) {
     "",
     `Hello ${safeName},`,
     "",
-    "Thank you for participating in the Refex Winter Carnival at Pune Airport.",
+    `Thank you for participating in the Refex Winter Carnival at ${airport || "Pune Airport"}.`,
     "",
     `Your spin result: ${safePrize}`,
     note ? "" : null,
@@ -76,12 +79,13 @@ async function findSubmission(entry) {
     if (byId) return byId;
   }
   const outlet = String(entry.outlet || "").trim();
+  const place = entry.campaign === "srinagar" ? "srinagar" : "pune";
   if (entry.phone && outlet) {
-    return WinterCampaignSubmission.findOne({ where: { phone: entry.phone, outlet } });
+    return WinterCampaignSubmission.findOne({ where: { campaign: place, phone: entry.phone, outlet } });
   }
   if (entry.phone) {
     return WinterCampaignSubmission.findOne({
-      where: { phone: entry.phone, outlet: { [Op.is]: null } },
+      where: { campaign: place, phone: entry.phone, outlet: { [Op.is]: null } },
     });
   }
   return null;
@@ -104,11 +108,13 @@ async function sendSpinThankYou(entry) {
     entry.prize_code === "bumper"
       ? "Participation in weekly bumper draw"
       : entry.prize_label || "your result";
-  const note = prizeNote(entry.prize_code);
+  const note = prizeNote(entry.prize_code, prizeLabel);
+  const airport = entry.campaign === "srinagar" ? "Srinagar Airport" : "Pune Airport";
   const content = {
     name: submission.name || entry.name,
     prizeLabel,
     note,
+    airport,
   };
 
   const result = await sendMail({

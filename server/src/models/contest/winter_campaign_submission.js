@@ -29,6 +29,11 @@ module.exports = (sequelize) => {
         type: DataTypes.STRING(15),
         allowNull: false,
       },
+      campaign: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+        defaultValue: "pune",
+      },
       consent: {
         type: DataTypes.BOOLEAN,
         allowNull: false,
@@ -72,13 +77,13 @@ module.exports = (sequelize) => {
       indexes: [
         {
           unique: true,
-          name: "winter_campaign_email_outlet_unique",
-          fields: ["email", "outlet"],
+          name: "winter_campaign_email_outlet_campaign",
+          fields: ["campaign", "email", "outlet"],
         },
         {
           unique: true,
-          name: "winter_campaign_phone_outlet_unique",
-          fields: ["phone", "outlet"],
+          name: "winter_campaign_phone_outlet_campaign",
+          fields: ["campaign", "phone", "outlet"],
         },
       ],
     }

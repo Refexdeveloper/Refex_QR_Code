@@ -92,6 +92,7 @@ export default function SpinWheel({
   targetIndex,
   spinToken,
   onSpinComplete,
+  segments = WHEEL_SEGMENTS,
 }) {
   const canvasRef = useRef(null);
   const rotationRef = useRef(0);
@@ -105,9 +106,9 @@ export default function SpinWheel({
     canvas.width = size * dpr;
     canvas.height = size * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawWheel(ctx, size, rotationRef.current, WHEEL_SEGMENTS);
+    drawWheel(ctx, size, rotationRef.current, segments);
     return undefined;
-  }, [size]);
+  }, [size, segments]);
 
   useEffect(() => {
     if (!spinning || targetIndex == null || spinToken == null) return undefined;
@@ -115,7 +116,7 @@ export default function SpinWheel({
     const canvas = canvasRef.current;
     if (!canvas) return undefined;
     const ctx = canvas.getContext('2d');
-    const slice = (Math.PI * 2) / WHEEL_SEGMENTS.length;
+    const slice = (Math.PI * 2) / segments.length;
     const startRotation = rotationRef.current;
 
     // Pointer is at top (-90°). Segment center should land under pointer.
@@ -133,12 +134,12 @@ export default function SpinWheel({
       const t = Math.min(1, (now - start) / duration);
       const eased = easeOutCubic(t);
       rotationRef.current = startRotation + delta * eased;
-      drawWheel(ctx, size, rotationRef.current, WHEEL_SEGMENTS);
+      drawWheel(ctx, size, rotationRef.current, segments);
       if (t < 1) {
         animRef.current = requestAnimationFrame(tick);
       } else {
         rotationRef.current = startRotation + delta;
-        drawWheel(ctx, size, rotationRef.current, WHEEL_SEGMENTS);
+        drawWheel(ctx, size, rotationRef.current, segments);
         onSpinComplete?.();
       }
     };
@@ -147,7 +148,7 @@ export default function SpinWheel({
     return () => {
       if (animRef.current) cancelAnimationFrame(animRef.current);
     };
-  }, [spinning, targetIndex, spinToken, size, onSpinComplete]);
+  }, [spinning, targetIndex, spinToken, size, onSpinComplete, segments]);
 
   const pointerScale = Math.max(0.75, Math.min(1.15, size / 360));
 
@@ -219,4 +220,5 @@ SpinWheel.propTypes = {
   targetIndex: PropTypes.number,
   spinToken: PropTypes.oneOfType([PropTypes.number, PropTypes.string]),
   onSpinComplete: PropTypes.func,
+  segments: PropTypes.array,
 };

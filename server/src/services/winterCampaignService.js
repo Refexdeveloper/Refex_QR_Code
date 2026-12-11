@@ -5,6 +5,7 @@ const { WinterCampaignSubmission, WinterCampaignBill } = require("../models");
 const winterSpinService = require("./winterSpinService");
 const winterCaptchaService = require("./winterCaptchaService");
 const { findOutlet } = require("./winterOutlets");
+const winterCampaigns = require("./winterCampaigns");
 
 function normalizeEmail(raw) {
   return String(raw || "").trim().toLowerCase();
@@ -39,8 +40,9 @@ function parseInvoice(raw) {
   return Math.round(value * 100) / 100;
 }
 
-function outletMatchWhere(outletLabel, email, phone) {
+function outletMatchWhere(outletLabel, email, phone, campaign) {
   return {
+    campaign: winterCampaigns.key(campaign),
     outlet: outletLabel,
     [Op.or]: [{ email }, { phone }],
   };
@@ -62,16 +64,19 @@ async function openExistingSpin(existing) {
     phone: existing.phone,
     outlet: existing.outlet,
     submissionId: existing.id,
+    campaign: existing.campaign,
   });
   if (!access.ok) return access;
   if (existing.token !== access.token) {
     await existing.update({ token: access.token });
   }
+  const place = winterCampaigns.key(existing.campaign);
   return {
     ok: true,
     alreadyRegistered: true,
+    campaign: place,
     message: "You have already entered this outlet. Opening your spin.",
-    spinPath: "/winter-carnival/spin",
+    spinPath: winterCampaigns.spinPath(place),
     sessionToken: access.token,
     expiresAt: access.expiresAt,
   };
@@ -90,7 +95,9 @@ async function registerSubmission({
   userAgent,
   captchaToken,
   captchaAnswer,
+  campaign,
 }) {
+  const place = winterCampaigns.key(campaign);
   const uploads = allUploads(files, boardingPass);
   if (!winterCaptchaService.allowRegister(ip)) {
     removeUploaded(uploads);
@@ -155,7 +162,7 @@ async function registerSubmission({
   }
 
   const priorEntries = await WinterCampaignSubmission.findAll({
-    where: outletMatchWhere(chosenOutlet.label, cleanEmail, cleanPhone),
+    where: outletMatchWhere(chosenOutlet.label, cleanEmail, cleanPhone, place),
   });
 
   if (priorEntries.length) {
@@ -189,6 +196,7 @@ async function registerSubmission({
       name: cleanName,
       email: cleanEmail,
       phone: cleanPhone,
+      campaign: place,
       consent: true,
       address: null,
       outlet: chosenOutlet.label,
@@ -204,6 +212,7 @@ async function registerSubmission({
       phone: cleanPhone,
       outlet: chosenOutlet.label,
       submissionId: submission.id,
+      campaign: place,
     });
     if (!access.ok) {
       await submission.destroy();
@@ -231,8 +240,9 @@ async function registerSubmission({
     return {
       ok: true,
       alreadyRegistered: false,
+      campaign: place,
       message: "Details saved. Opening your spin wheel.",
-      spinPath: "/winter-carnival/spin",
+      spinPath: winterCampaigns.spinPath(place),
       sessionToken: access.token,
       expiresAt: access.expiresAt,
     };
@@ -243,7 +253,7 @@ async function registerSubmission({
     }
     if (error.name === "SequelizeUniqueConstraintError") {
       const again = await WinterCampaignSubmission.findAll({
-        where: outletMatchWhere(chosenOutlet.label, cleanEmail, cleanPhone),
+        where: outletMatchWhere(chosenOutlet.label, cleanEmail, cleanPhone, place),
       });
       const existing = entryToReopen(again, cleanEmail, cleanPhone);
       if (existing) return openExistingSpin(existing);

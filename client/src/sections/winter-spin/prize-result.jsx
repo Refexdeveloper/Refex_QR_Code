@@ -12,18 +12,19 @@ import { BRAND, getPrizeMeta } from './constants';
 
 // ----------------------------------------------------------------------
 
-export default function PrizeResult({ entry, alreadySpun }) {
+export default function PrizeResult({ entry, alreadySpun, campaign = 'pune' }) {
   if (!entry) return null;
 
-  const meta = getPrizeMeta(entry.prizeCode);
-  const isCashWin = ['win_2000', 'win_5000', 'win_7000', 'win_10000'].includes(entry.prizeCode);
+  const meta = getPrizeMeta(entry.prizeCode, campaign);
+  const isNamedBumper = /bumper prize/i.test(entry.prizeLabel || '');
+  const isCashWin = !isNamedBumper && ['win_2000', 'win_5000', 'win_7000', 'win_10000'].includes(entry.prizeCode);
   const isBumper = entry.prizeCode === 'bumper';
   const isBetterLuck = entry.prizeCode === 'better_luck';
 
   let title = 'Your result';
   let accent = BRAND.blue;
 
-  if (isCashWin) {
+  if (isCashWin || isNamedBumper) {
     title = 'Congratulations!';
     accent = BRAND.gold;
   } else if (isBumper) {
@@ -145,6 +146,11 @@ export default function PrizeResult({ entry, alreadySpun }) {
       </Typography>
 
       <Stack spacing={0.75} sx={{ mt: { xs: 2, sm: 2.5 }, color: alpha('#fff', 0.8), maxWidth: 340, px: 1 }}>
+        {isNamedBumper && (
+          <Typography variant="caption" sx={{ lineHeight: 1.5 }}>
+            This is a bumper prize. The store manager confirms it with the Refex Floor Manager before handover.
+          </Typography>
+        )}
         {isCashWin && (
           <Typography variant="caption" sx={{ lineHeight: 1.5 }}>
             This is an instant gift, not cash. The store manager confirms it with the Refex Floor Manager before handover.
@@ -168,4 +174,5 @@ export default function PrizeResult({ entry, alreadySpun }) {
 PrizeResult.propTypes = {
   entry: PropTypes.object,
   alreadySpun: PropTypes.bool,
+  campaign: PropTypes.string,
 };

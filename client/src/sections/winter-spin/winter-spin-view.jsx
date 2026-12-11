@@ -1,4 +1,5 @@
 import axios from 'axios';
+import PropTypes from 'prop-types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 
@@ -18,7 +19,8 @@ import Footer from 'src/layouts/dashboard/footer';
 import SpinWheel from './spin-wheel';
 import PrizeResult from './prize-result';
 import { celebratePrize } from './celebrate-prize';
-import { BRAND, CAMPAIGN_TAGLINE, CAMPAIGN_TITLE, segmentIndexForCode } from './constants';
+import { campaignPaths } from '../winter-campaign/campaigns';
+import { BRAND, segmentsFor, CAMPAIGN_TITLE, segmentIndexForCode } from './constants';
 
 // ----------------------------------------------------------------------
 
@@ -89,7 +91,8 @@ function ResultPlaceholder() {
   );
 }
 
-export default function WinterSpinView() {
+export default function WinterSpinView({ campaign = 'pune' }) {
+  const place = campaignPaths(campaign);
   const wheelBoxRef = useRef(null);
   const [wheelSize, setWheelSize] = useState(320);
 
@@ -131,11 +134,14 @@ export default function WinterSpinView() {
 
     async function load() {
       if (window.location.search) {
-        window.history.replaceState({}, '', '/winter-carnival/spin');
+        window.history.replaceState({}, '', place.spin);
       }
 
       try {
-        const res = await axios.get('/api/winter-spin/status', { withCredentials: true });
+        const res = await axios.get('/api/winter-spin/status', {
+          withCredentials: true,
+          params: { campaign: place.key },
+        });
         if (cancelled) return;
         const data = res.data?.results;
         setCampaignActive(Boolean(data?.campaignActive));
@@ -168,7 +174,7 @@ export default function WinterSpinView() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [place.key, place.spin]);
 
   const handleSpinComplete = useCallback(() => {
     setSpinning(false);
@@ -197,7 +203,10 @@ export default function WinterSpinView() {
 
     try {
       setSpinning(true);
-      const res = await axios.post('/api/winter-spin/spin', {}, { withCredentials: true });
+      const res = await axios.post('/api/winter-spin/spin', {}, {
+        withCredentials: true,
+        params: { campaign: place.key },
+      });
       const data = res.data?.results;
       const nextEntry = data?.entry;
 
@@ -217,7 +226,7 @@ export default function WinterSpinView() {
       }
 
       setPendingEntry(nextEntry);
-      setTargetIndex(segmentIndexForCode(nextEntry.prizeCode));
+      setTargetIndex(segmentIndexForCode(nextEntry.prizeCode, place.key));
       setSpinToken((t) => t + 1);
     } catch (err) {
       spinLock.current = false;
@@ -229,7 +238,7 @@ export default function WinterSpinView() {
       }
       setError(err.response?.data?.message || 'Unable to spin right now. Please try again.');
     }
-  }, [canSpin]);
+  }, [canSpin, place.key]);
 
   if (blocked) {
     return <Navigate to="/404" replace />;
@@ -264,6 +273,7 @@ export default function WinterSpinView() {
               spinning={spinning}
               targetIndex={targetIndex}
               spinToken={spinToken}
+              segments={segmentsFor(place.key)}
               onSpinComplete={handleSpinComplete}
             />
           </Box>
@@ -312,7 +322,7 @@ export default function WinterSpinView() {
 
       <Grid xs={12} md={6}>
         {showResult && entry ? (
-          <PrizeResult entry={entry} alreadySpun={alreadySpun && !spinning} />
+          <PrizeResult entry={entry} alreadySpun={alreadySpun && !spinning} campaign={place.key} />
         ) : (
           <ResultPlaceholder />
         )}
@@ -430,7 +440,7 @@ export default function WinterSpinView() {
               fontSize: { xs: '0.8rem', sm: '0.9rem' },
             }}
           >
-            {CAMPAIGN_TAGLINE}
+            {place.key === 'srinagar' ? 'Shop & Win Contest at Srinagar Airport' : 'Shop & Win Contest at Pune International Airport'}
           </Typography>
 
         </Stack>
@@ -461,3 +471,7 @@ export default function WinterSpinView() {
     </Box>
   );
 }
+
+WinterSpinView.propTypes = {
+  campaign: PropTypes.string,
+};

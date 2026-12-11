@@ -34,7 +34,8 @@ function shiftIso(iso, days) {
   return `${yy}-${mm}-${dd}`;
 }
 
-export default function WinterCampaignSpinDesk({ canManage }) {
+export default function WinterCampaignSpinDesk({ canManage, campaign = 'pune' }) {
+  const srinagar = campaign === 'srinagar';
   const [desk, setDesk] = useState(null);
   const [week, setWeek] = useState('');
   const [startDate, setStartDate] = useState('');
@@ -67,7 +68,7 @@ export default function WinterCampaignSpinDesk({ canManage }) {
     setNotice('');
     try {
       const res = await axios.get('/api/winter-campaign/spin-desk', {
-        params: weekKey ? { week: weekKey } : {},
+        params: weekKey ? { week: weekKey, campaign } : { campaign },
       });
       applyDesk(res.data?.results || {});
     } catch (err) {
@@ -75,7 +76,7 @@ export default function WinterCampaignSpinDesk({ canManage }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [campaign]);
 
   useEffect(() => {
     load('');
@@ -86,15 +87,19 @@ export default function WinterCampaignSpinDesk({ canManage }) {
     setError('');
     setNotice('');
     try {
-      const res = await axios.put('/api/winter-campaign/spin-settings', {
-        startDate,
-        endDate,
-        estSpinsPerDay: Number(estSpinsPerDay),
-        defaultCaps: Object.fromEntries(
-          Object.entries(defaultCaps).map(([code, value]) => [code, Number(value)])
-        ),
-        weekKey: week,
-      });
+      const res = await axios.put(
+        '/api/winter-campaign/spin-settings',
+        {
+          startDate,
+          endDate,
+          estSpinsPerDay: Number(estSpinsPerDay),
+          defaultCaps: Object.fromEntries(
+            Object.entries(defaultCaps).map(([code, value]) => [code, Number(value)])
+          ),
+          weekKey: week,
+        },
+        { params: { campaign } }
+      );
       applyDesk(res.data?.results || {});
       setNotice(res.data?.message || 'Contest settings saved.');
     } catch (err) {
@@ -109,10 +114,14 @@ export default function WinterCampaignSpinDesk({ canManage }) {
     setError('');
     setNotice('');
     try {
-      const res = await axios.put('/api/winter-campaign/spin-stock', {
-        weekKey: week,
-        caps: Object.fromEntries(Object.entries(weekCaps).map(([code, value]) => [code, Number(value)])),
-      });
+      const res = await axios.put(
+        '/api/winter-campaign/spin-stock',
+        {
+          weekKey: week,
+          caps: Object.fromEntries(Object.entries(weekCaps).map(([code, value]) => [code, Number(value)])),
+        },
+        { params: { campaign } }
+      );
       applyDesk(res.data?.results || {});
       setNotice(res.data?.message || "This week's prize counts are saved.");
     } catch (err) {
@@ -152,7 +161,9 @@ export default function WinterCampaignSpinDesk({ canManage }) {
             ) : null}
           </Stack>
           <Typography variant="body2" color="text.secondary">
-            Entries and spins stay open through the end date. The start date is the contest period shown on the public form. Expected spins per day spreads the weekly gifts until the week has its own pace. Gifts up to ₹7,000 and ₹10,000 follow their own day count instead.
+            {srinagar
+              ? 'Entries and spins stay open through the end date. The start date is the contest period shown on the public form. Expected spins per day spreads the weekly gifts until the week has its own pace. The 2nd Bumper Prize of ₹15,000 and the 1st Bumper Prize of ₹25,000 follow their own day count instead.'
+              : 'Entries and spins stay open through the end date. The start date is the contest period shown on the public form. Expected spins per day spreads the weekly gifts until the week has its own pace. Gifts up to ₹7,000 and ₹10,000 follow their own day count instead.'}
           </Typography>
           {loading && !desk ? (
             <CircularProgress size={28} />
@@ -202,7 +213,9 @@ export default function WinterCampaignSpinDesk({ canManage }) {
             <Typography variant="h6">Default weekly gift counts</Typography>
           </Box>
           <Typography variant="body2" color="text.secondary">
-            A new week starts with these counts for the ₹2,000 and ₹5,000 gifts. A week that already has stock keeps its own counts until you edit that week. The ₹7,000 gift is one every 10 days, and the ₹10,000 gift is one every 15 days.
+            {srinagar
+              ? 'A new week starts with these counts for the ₹2,000 and ₹5,000 gifts. A week that already has stock keeps its own counts until you edit that week. The 2nd Bumper Prize of ₹15,000 is one every 10 days, and the 1st Bumper Prize of ₹25,000 is one every 15 days.'
+              : 'A new week starts with these counts for the ₹2,000 and ₹5,000 gifts. A week that already has stock keeps its own counts until you edit that week. The ₹7,000 gift is one every 10 days, and the ₹10,000 gift is one every 15 days.'}
           </Typography>
           <Box
             sx={{
@@ -321,7 +334,9 @@ export default function WinterCampaignSpinDesk({ canManage }) {
             </Table>
           </TableContainer>
           <Typography variant="caption" color="text.secondary">
-            Gifts up to ₹2,000 and ₹5,000 reset every week. A gift up to ₹7,000 is given once every 10 days, and a gift up to ₹10,000 once every 15 days. Better Luck Next Time and the weekly bumper draw stay an even chance. A weekly count cannot be set below the number already given this week.
+            {srinagar
+              ? 'Gifts up to ₹2,000 and ₹5,000 reset every week. The 2nd Bumper Prize of ₹15,000 is given once every 10 days, and the 1st Bumper Prize of ₹25,000 once every 15 days. Better Luck Next Time and the weekly bumper draw stay an even chance. A weekly count cannot be set below the number already given this week.'
+              : 'Gifts up to ₹2,000 and ₹5,000 reset every week. A gift up to ₹7,000 is given once every 10 days, and a gift up to ₹10,000 once every 15 days. Better Luck Next Time and the weekly bumper draw stay an even chance. A weekly count cannot be set below the number already given this week.'}
           </Typography>
           {canManage ? (
             <Box>
@@ -338,4 +353,5 @@ export default function WinterCampaignSpinDesk({ canManage }) {
 
 WinterCampaignSpinDesk.propTypes = {
   canManage: PropTypes.bool,
+  campaign: PropTypes.string,
 };

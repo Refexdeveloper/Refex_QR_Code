@@ -20,6 +20,11 @@ module.exports = (sequelize) => {
         type: DataTypes.STRING(15),
         allowNull: false,
       },
+      campaign: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+        defaultValue: "pune",
+      },
       outlet: {
         type: DataTypes.STRING(160),
         allowNull: true,

@@ -13,6 +13,7 @@ import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Divider from '@mui/material/Divider';
 import Tooltip from '@mui/material/Tooltip';
+import Collapse from '@mui/material/Collapse';
 import TableRow from '@mui/material/TableRow';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
@@ -30,13 +31,17 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import TableContainer from '@mui/material/TableContainer';
 import CircularProgress from '@mui/material/CircularProgress';
 
+import { usePathname } from 'src/routes/hooks';
+
 import { isAdmin } from 'src/utils/roles';
 
 import { useAuth } from 'src/context/AuthContext';
 
 import Iconify from 'src/components/iconify';
 
+import { EMPTY_FILTER } from './filter-config';
 import WinterCampaignSpinDesk from './winter-campaign-spin-desk';
+import WinterCampaignFilterBar from './winter-campaign-filter-bar';
 import WinterCampaignFormDesign from './winter-campaign-form-design';
 
 // ----------------------------------------------------------------------
@@ -146,6 +151,8 @@ DetailField.propTypes = {
 function shortPrize(label) {
   if (!label) return 'Not spun';
   if (/better luck/i.test(label)) return 'Better luck';
+  if (/1st bumper prize/i.test(label)) return '1st bumper ₹25,000';
+  if (/2nd bumper prize/i.test(label)) return '2nd bumper ₹15,000';
   if (/bumper/i.test(label)) return 'Weekly bumper draw';
   const amount = String(label).match(/₹[\d,]+/);
   if (amount) return `Gift ${amount[0]}`;
@@ -183,6 +190,8 @@ export default function WinterCampaignReview() {
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { user } = useAuth();
   const canManage = isAdmin(user);
+  const pathname = usePathname();
+  const airport = pathname.includes('/srinagar') ? 'srinagar' : 'pune';
   const [tab, setTab] = useState('entries');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
@@ -198,6 +207,26 @@ export default function WinterCampaignReview() {
   const [detailRow, setDetailRow] = useState(null);
   const [preview, setPreview] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterDraft, setFilterDraft] = useState(EMPTY_FILTER);
+  const [appliedFilter, setAppliedFilter] = useState(EMPTY_FILTER);
+
+  const hasFilter = Boolean(appliedFilter.field && appliedFilter.value.trim());
+
+  const filterParams = useCallback((filter) => {
+    if (!filter.field || !String(filter.value).trim()) return {};
+    return {
+      filterField: filter.field,
+      filterOperator: filter.operator,
+      filterValue: String(filter.value).trim(),
+    };
+  }, []);
+
+  const clearFilter = useCallback(() => {
+    setFilterOpen(false);
+    setFilterDraft(EMPTY_FILTER);
+    setAppliedFilter(EMPTY_FILTER);
+  }, []);
 
   const load = useCallback(async () => {
     if (tab === 'prizes' || tab === 'design') {
@@ -209,7 +238,9 @@ export default function WinterCampaignReview() {
     setError('');
     const path = tab === 'winners' ? '/api/winter-campaign/winners' : '/api/winter-campaign/submissions';
     try {
-      const res = await axios.get(path, { params: { page, limit: 10, search: query } });
+      const res = await axios.get(path, {
+        params: { page, limit: 10, search: query, campaign: airport, ...filterParams(appliedFilter) },
+      });
       setInfo(res.data?.results || { records: [], total: 0, totalPage: 1 });
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to load records.');
@@ -217,7 +248,16 @@ export default function WinterCampaignReview() {
     } finally {
       setLoading(false);
     }
-  }, [tab, page, query]);
+  }, [tab, page, query, airport, appliedFilter, filterParams]);
+
+  useEffect(() => {
+    setPage(1);
+    setSearch('');
+    setQuery('');
+    setDetailRow(null);
+    setEditRow(null);
+    clearFilter();
+  }, [airport, clearFilter]);
 
   useEffect(() => {
     load();
@@ -336,19 +376,19 @@ export default function WinterCampaignReview() {
     setError('');
     try {
       const res = await axios.get('/api/winter-campaign/export', {
-        params: { search: query },
+        params: { search: query, campaign: airport, scope: tab, ...filterParams(appliedFilter) },
         responseType: 'blob',
       });
       const url = URL.createObjectURL(res.data);
       const link = document.createElement('a');
       link.href = url;
-      link.download = 'winter-carnival.xlsx';
+      link.download = `winter-carnival-${airport}.xlsx`;
       document.body.appendChild(link);
       link.click();
       link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      setError(err.response?.data?.message || 'Unable to export the list.');
+      setError(await readBlobError(err, 'Unable to export the list.'));
     } finally {
       setExporting(false);
     }
@@ -367,7 +407,7 @@ export default function WinterCampaignReview() {
             Refex Winter Carnival
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Select a row for the full entry and files. Prize counts are on Prizes. The public wording is on Form Design.
+            {airport === 'srinagar' ? 'Srinagar Airport' : 'Pune Airport'}
           </Typography>
         </Stack>
 
@@ -380,6 +420,7 @@ export default function WinterCampaignReview() {
             onChange={(_event, value) => {
               setTab(value);
               setPage(1);
+              clearFilter();
             }}
             sx={{ maxWidth: 1 }}
           >
@@ -415,6 +456,20 @@ export default function WinterCampaignReview() {
           >
             Search
           </Button>
+          <IconButton
+            title={filterOpen ? 'Hide filters' : 'Show filters'}
+            color={filterOpen || hasFilter ? 'primary' : 'default'}
+            onClick={() => setFilterOpen((open) => !open)}
+            sx={{
+              border: `1px solid ${theme.palette.divider}`,
+              borderRadius: 1,
+              width: 40,
+              height: 40,
+              alignSelf: { xs: 'flex-start', sm: 'center' },
+            }}
+          >
+            <Iconify icon="eva:funnel-fill" />
+          </IconButton>
           <Button
             variant="outlined"
             disabled={exporting}
@@ -436,12 +491,32 @@ export default function WinterCampaignReview() {
           </Typography>
         ) : null}
 
-        {tab === 'prizes' ? <WinterCampaignSpinDesk canManage={canManage} /> : null}
-        {tab === 'design' ? <WinterCampaignFormDesign canManage={canManage} /> : null}
+        {tab === 'prizes' ? <WinterCampaignSpinDesk key={airport} campaign={airport} canManage={canManage} /> : null}
+        {tab === 'design' ? <WinterCampaignFormDesign key={airport} campaign={airport} canManage={canManage} /> : null}
 
         {tab === 'entries' || tab === 'winners' ? (
         <>
         <Card>
+          <Collapse in={filterOpen}>
+            <WinterCampaignFilterBar
+              list={tab}
+              filter={filterDraft}
+              onFilterChange={setFilterDraft}
+              onApply={() => {
+                setAppliedFilter({
+                  field: filterDraft.field,
+                  operator: filterDraft.operator,
+                  value: filterDraft.value.trim(),
+                });
+                setPage(1);
+              }}
+              onClear={() => {
+                clearFilter();
+                setFilterOpen(true);
+                setPage(1);
+              }}
+            />
+          </Collapse>
           {isMobile ? (
             <Box>
               {loading ? (

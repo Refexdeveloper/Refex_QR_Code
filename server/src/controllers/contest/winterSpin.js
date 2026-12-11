@@ -3,17 +3,17 @@ const winterSpinService = require("../../services/winterSpinService");
 const winterCampaignService = require("../../services/winterCampaignService");
 const winterCaptchaService = require("../../services/winterCaptchaService");
 const winterFormCopy = require("../../services/winterFormCopy");
+const winterCampaigns = require("../../services/winterCampaigns");
 
-const SPIN_COOKIE = "refex_spin";
-
-function readSpinCookie(req) {
+function readSpinCookie(req, campaign) {
+  const cookieName = winterCampaigns.cookieName(campaign);
   const header = String(req.headers.cookie || "");
   const parts = header.split(";");
   for (let i = 0; i < parts.length; i += 1) {
     const trimmed = parts[i].trim();
     const eq = trimmed.indexOf("=");
     if (eq === -1) continue;
-    if (trimmed.slice(0, eq) !== SPIN_COOKIE) continue;
+    if (trimmed.slice(0, eq) !== cookieName) continue;
     try {
       return decodeURIComponent(trimmed.slice(eq + 1));
     } catch (error) {
@@ -23,12 +23,12 @@ function readSpinCookie(req) {
   return "";
 }
 
-function setSpinCookie(req, res, token, expiresAt) {
+function setSpinCookie(req, res, token, expiresAt, campaign) {
   const expiresMs = expiresAt ? new Date(expiresAt).getTime() - Date.now() : 72 * 60 * 60 * 1000;
   const maxAge = Math.max(60, Math.floor(expiresMs / 1000));
   const secure = Boolean(req.secure) || String(req.headers["x-forwarded-proto"] || "") === "https";
   const pieces = [
-    `${SPIN_COOKIE}=${encodeURIComponent(token)}`,
+    `${winterCampaigns.cookieName(campaign)}=${encodeURIComponent(token)}`,
     "HttpOnly",
     "Path=/",
     "SameSite=Lax",
@@ -73,7 +73,8 @@ function extractApiKey(req) {
 module.exports = {
   getStatus: async (req, res) => {
     try {
-      const result = await winterSpinService.getSessionStatus(readSpinCookie(req));
+      const campaign = winterCampaigns.key(req.query.campaign);
+      const result = await winterSpinService.getSessionStatus(readSpinCookie(req, campaign), campaign);
       if (!result.ok) {
         return status.ResponseStatus(res, result.status || 403, result.error);
       }
@@ -119,6 +120,7 @@ module.exports = {
         userAgent: req.headers["user-agent"],
         captchaToken: req.body.captchaToken || "",
         captchaAnswer: req.body.captchaAnswer || "",
+        campaign: req.body.campaign || "",
       });
 
       if (!result.ok) {
@@ -126,12 +128,12 @@ module.exports = {
       }
 
       if (result.sessionToken) {
-        setSpinCookie(req, res, result.sessionToken, result.expiresAt);
+        setSpinCookie(req, res, result.sessionToken, result.expiresAt, result.campaign);
       }
 
       return status.ResponseStatus(res, 200, result.message, {
         alreadyRegistered: result.alreadyRegistered,
-        spinPath: "/winter-carnival/spin",
+        spinPath: result.spinPath || "/winter-carnival/spin",
       });
     } catch (error) {
       console.error("Winter campaign register error:", error);
@@ -176,9 +178,9 @@ module.exports = {
     }
   },
 
-  formCopy: async (_req, res) => {
+  formCopy: async (req, res) => {
     try {
-      const result = await winterFormCopy.getFormCopy();
+      const result = await winterFormCopy.getFormCopy(req.query.campaign);
       return status.ResponseStatus(res, 200, "OK", result);
     } catch (error) {
       console.error("Winter form copy error:", error);
@@ -186,9 +188,9 @@ module.exports = {
     }
   },
 
-  campaignPeriod: async (_req, res) => {
+  campaignPeriod: async (req, res) => {
     try {
-      const period = await winterSpinService.getCampaignPeriod();
+      const period = await winterSpinService.getCampaignPeriod(req.query.campaign);
       return status.ResponseStatus(res, 200, "OK", period);
     } catch (error) {
       console.error("Winter campaign period error:", error);
@@ -198,10 +200,12 @@ module.exports = {
 
   spin: async (req, res) => {
     try {
+      const campaign = winterCampaigns.key(req.query.campaign || req.body?.campaign);
       const result = await winterSpinService.spinSession({
-        token: readSpinCookie(req),
+        token: readSpinCookie(req, campaign),
         ip: clientIp(req),
         userAgent: req.headers["user-agent"],
+        campaign,
       });
 
       if (!result.ok) {

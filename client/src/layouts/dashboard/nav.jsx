@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import PropTypes from 'prop-types';
 
 import Box from '@mui/material/Box';
@@ -6,6 +6,7 @@ import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Drawer from '@mui/material/Drawer';
 import Avatar from '@mui/material/Avatar';
+import Collapse from '@mui/material/Collapse';
 import Typography from '@mui/material/Typography';
 import { alpha, useTheme } from '@mui/material/styles';
 import ListItemButton from '@mui/material/ListItemButton';
@@ -185,40 +186,85 @@ Nav.propTypes = {
 
 // ----------------------------------------------------------------------
 
+function itemButtonSx(active) {
+  return {
+    minHeight: 34,
+    py: 0.5,
+    px: 1,
+    borderRadius: 0.75,
+    typography: 'caption',
+    fontSize: 13,
+    color: 'text.secondary',
+    textTransform: 'capitalize',
+    fontWeight: 500,
+    ...(active && {
+      color: 'primary.main',
+      fontWeight: 600,
+      bgcolor: (theme) => alpha(theme.palette.primary.main, 0.08),
+      '&:hover': {
+        bgcolor: (theme) => alpha(theme.palette.primary.main, 0.16),
+      },
+    }),
+  };
+}
+
 function NavItem({ item, pathname }) {
   const activeSection = getSectionFromPath(pathname);
   const active = activeSection === item.section;
+  const children = item.children || [];
+  const [open, setOpen] = useState(active);
+
+  useEffect(() => {
+    if (active) setOpen(true);
+  }, [active]);
+
+  if (!children.length) {
+    return (
+      <ListItemButton component={RouterLink} href={item.path} sx={itemButtonSx(active)}>
+        <Box component="span" sx={{ width: 18, height: 18, mr: 1.25, display: 'flex' }}>
+          {item.icon}
+        </Box>
+        <Box component="span">{item.title}</Box>
+      </ListItemButton>
+    );
+  }
 
   return (
-    <ListItemButton
-      component={RouterLink}
-      href={item.path}
-      sx={{
-        minHeight: 34,
-        py: 0.5,
-        px: 1,
-        borderRadius: 0.75,
-        typography: 'caption',
-        fontSize: 13,
-        color: 'text.secondary',
-        textTransform: 'capitalize',
-        fontWeight: 500,
-        ...(active && {
-          color: 'primary.main',
-          fontWeight: 600,
-          bgcolor: (theme) => alpha(theme.palette.primary.main, 0.08),
-          '&:hover': {
-            bgcolor: (theme) => alpha(theme.palette.primary.main, 0.16),
-          },
-        }),
-      }}
-    >
-      <Box component="span" sx={{ width: 18, height: 18, mr: 1.25, display: 'flex' }}>
-        {item.icon}
-      </Box>
-
-      <Box component="span">{item.title}</Box>
-    </ListItemButton>
+    <Box>
+      <ListItemButton onClick={() => setOpen((value) => !value)} sx={itemButtonSx(active)}>
+        <Box component="span" sx={{ width: 18, height: 18, mr: 1.25, display: 'flex' }}>
+          {item.icon}
+        </Box>
+        <Box component="span" sx={{ flex: 1 }}>
+          {item.title}
+        </Box>
+        <Iconify
+          width={16}
+          icon={open ? 'eva:arrow-ios-upward-fill' : 'eva:arrow-ios-downward-fill'}
+        />
+      </ListItemButton>
+      <Collapse in={open} timeout="auto" unmountOnExit>
+        <Stack spacing={0.25} sx={{ py: 0.25 }}>
+          {children.map((child) => {
+            const childActive = pathname === child.path;
+            return (
+              <ListItemButton
+                key={child.path}
+                component={RouterLink}
+                href={child.path}
+                sx={{
+                  ...itemButtonSx(childActive),
+                  minHeight: 30,
+                  pl: 4.25,
+                }}
+              >
+                <Box component="span">{child.title}</Box>
+              </ListItemButton>
+            );
+          })}
+        </Stack>
+      </Collapse>
+    </Box>
   );
 }
 

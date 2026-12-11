@@ -14,7 +14,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 
 import Iconify from 'src/components/iconify';
 
-import { DEFAULT_FORM_COPY } from './form-copy-defaults';
+import { formCopyFor } from './form-copy-defaults';
 
 // ----------------------------------------------------------------------
 
@@ -93,8 +93,9 @@ Section.propTypes = {
   children: PropTypes.node,
 };
 
-export default function WinterCampaignFormDesign({ canManage }) {
-  const [copy, setCopy] = useState(DEFAULT_FORM_COPY);
+export default function WinterCampaignFormDesign({ canManage, campaign = 'pune' }) {
+  const defaults = formCopyFor(campaign);
+  const [copy, setCopy] = useState(defaults);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -103,10 +104,10 @@ export default function WinterCampaignFormDesign({ canManage }) {
   useEffect(() => {
     let cancelled = false;
     axios
-      .get('/api/winter-campaign/form-copy')
+      .get('/api/winter-campaign/form-copy', { params: { campaign } })
       .then((res) => {
         const saved = res.data?.results?.copy;
-        if (!cancelled && saved) setCopy({ ...DEFAULT_FORM_COPY, ...saved });
+        if (!cancelled && saved) setCopy({ ...defaults, ...saved });
       })
       .catch((err) => {
         if (!cancelled) setError(err.response?.data?.message || 'Unable to load the form content.');
@@ -117,7 +118,7 @@ export default function WinterCampaignFormDesign({ canManage }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [campaign, defaults]);
 
   const setField = (key) => (event) => {
     setCopy((prev) => ({ ...prev, [key]: event.target.value }));
@@ -128,9 +129,9 @@ export default function WinterCampaignFormDesign({ canManage }) {
     setError('');
     setNotice('');
     try {
-      const res = await axios.put('/api/winter-campaign/form-copy', copy);
+      const res = await axios.put('/api/winter-campaign/form-copy', copy, { params: { campaign } });
       const saved = res.data?.results?.copy;
-      if (saved) setCopy({ ...DEFAULT_FORM_COPY, ...saved });
+      if (saved) setCopy({ ...defaults, ...saved });
       setNotice(res.data?.message || 'Form content saved.');
     } catch (err) {
       setError(err.response?.data?.message || 'Unable to save the form content.');
@@ -258,7 +259,7 @@ export default function WinterCampaignFormDesign({ canManage }) {
           <Button
             disabled={disabled}
             onClick={() => {
-              setCopy(DEFAULT_FORM_COPY);
+              setCopy(defaults);
               setNotice('');
               setError('');
             }}
@@ -273,4 +274,5 @@ export default function WinterCampaignFormDesign({ canManage }) {
 
 WinterCampaignFormDesign.propTypes = {
   canManage: PropTypes.bool,
+  campaign: PropTypes.string,
 };

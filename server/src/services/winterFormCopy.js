@@ -1,4 +1,5 @@
 const { WinterCampaignSetting } = require("../models");
+const winterCampaigns = require("./winterCampaigns");
 
 const TEXT_FIELDS = [
   ["eyebrow", "The small label beside the logo", 80],
@@ -73,26 +74,8 @@ function sanitizeFormCopy(body) {
   return { ok: true, copy };
 }
 
-async function ensureSettingsRow() {
-  let row = await WinterCampaignSetting.findByPk(1);
-  if (row) return row;
-  row = await WinterCampaignSetting.create({
-    id: 1,
-    start_date: process.env.WINTER_SPIN_START_DATE || "2026-11-09",
-    end_date: process.env.WINTER_SPIN_END_DATE || "2027-01-15",
-    est_spins_per_day: Math.max(1, Number(process.env.WINTER_SPIN_EST_SPINS_PER_DAY || 50)),
-    default_caps: JSON.stringify({
-      win_2000: 3,
-      win_5000: 3,
-    }),
-    form_copy: null,
-    updated_at: new Date(),
-  });
-  return row;
-}
-
-async function getFormCopy() {
-  const row = await WinterCampaignSetting.findByPk(1);
+async function getFormCopy(campaign = "pune") {
+  const row = await winterCampaigns.ensureSettings(WinterCampaignSetting, campaign);
   if (!row?.form_copy) return { copy: null };
   try {
     const copy = JSON.parse(row.form_copy);
@@ -103,10 +86,10 @@ async function getFormCopy() {
   }
 }
 
-async function saveFormCopy(body) {
+async function saveFormCopy(body, campaign = "pune") {
   const checked = sanitizeFormCopy(body);
   if (!checked.ok) return checked;
-  const row = await ensureSettingsRow();
+  const row = await winterCampaigns.ensureSettings(WinterCampaignSetting, campaign);
   await row.update({
     form_copy: JSON.stringify(checked.copy),
     updated_at: new Date(),

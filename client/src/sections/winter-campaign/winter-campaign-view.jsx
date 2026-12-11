@@ -1,4 +1,5 @@
 import axios from 'axios';
+import PropTypes from 'prop-types';
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -22,9 +23,10 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 
 import Iconify from 'src/components/iconify';
 
-import { BRAND } from '../winter-spin/constants';
 import { COUNTRIES } from './countries';
-import { DEFAULT_FORM_COPY } from './form-copy-defaults';
+import { campaignPaths } from './campaigns';
+import { BRAND } from '../winter-spin/constants';
+import { formCopyFor } from './form-copy-defaults';
 
 // ----------------------------------------------------------------------
 
@@ -177,7 +179,9 @@ function billsError(list) {
   return '';
 }
 
-export default function WinterCampaignView() {
+export default function WinterCampaignView({ campaign = 'pune' }) {
+  const place = campaignPaths(campaign);
+  const defaults = formCopyFor(place.key);
   const navigate = useNavigate();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -195,7 +199,7 @@ export default function WinterCampaignView() {
   const [captchaAnswer, setCaptchaAnswer] = useState('');
   const [captchaLoading, setCaptchaLoading] = useState(true);
   const [periodLabel, setPeriodLabel] = useState('9th November 2026 – 15th January 2027');
-  const [copy, setCopy] = useState(DEFAULT_FORM_COPY);
+  const [copy, setCopy] = useState(defaults);
 
   const loadCaptcha = async () => {
     setCaptchaLoading(true);
@@ -222,7 +226,7 @@ export default function WinterCampaignView() {
   useEffect(() => {
     let cancelled = false;
     axios
-      .get('/api/winter-campaign/period')
+      .get('/api/winter-campaign/period', { params: { campaign: place.key } })
       .then((res) => {
         const start = res.data?.results?.startLabel;
         const end = res.data?.results?.endLabel;
@@ -230,18 +234,18 @@ export default function WinterCampaignView() {
       })
       .catch(() => {});
     axios
-      .get('/api/winter-campaign/form-copy')
+      .get('/api/winter-campaign/form-copy', { params: { campaign: place.key } })
       .then((res) => {
         const saved = res.data?.results?.copy;
         if (!cancelled && saved) {
-          const next = { ...DEFAULT_FORM_COPY, ...saved };
+          const next = { ...defaults, ...saved };
           if (next.formSubtitle === 'One entry per email and phone number. Required fields are marked.') {
-            next.formSubtitle = DEFAULT_FORM_COPY.formSubtitle;
+            next.formSubtitle = defaults.formSubtitle;
           }
           if (Array.isArray(next.howTo)) {
             next.howTo = next.howTo.map((step) =>
               step === 'Accept these terms. Each qualifying invoice can be entered once and receives one spin.'
-                ? DEFAULT_FORM_COPY.howTo[3]
+                ? defaults.howTo[3]
                 : step
             );
           }
@@ -254,7 +258,7 @@ export default function WinterCampaignView() {
             const previousRule =
               '3. Each eligible Participant who meets the outlet minimum receives one entry and one spin, whatever the outlet and whatever the amount spent above the minimum. Each entry in a weekly bumper prize draw has an equal chance. The spin can show: (a) Better Luck Next Time; or (b) Eligible for Bumper Gift through Lucky Draw; or (c) a gift worth up to ₹2,000, ₹5,000, ₹7,000, or ₹10,000.';
             next.terms = next.terms.map((item) =>
-              item === previousRule ? DEFAULT_FORM_COPY.terms[2] : renameBumper(item)
+              item === previousRule ? defaults.terms[2] : renameBumper(item)
             );
           }
           setCopy(next);
@@ -264,7 +268,7 @@ export default function WinterCampaignView() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [place.key, defaults]);
 
   const onPickFiles = (event) => {
     const picked = Array.from(event.target.files || []);
@@ -331,6 +335,7 @@ export default function WinterCampaignView() {
     if (!validate()) return;
 
     const body = new FormData();
+    body.append('campaign', place.key);
     body.append('name', name.trim().replace(/\s+/g, ' '));
     body.append('email', email.trim());
     body.append('phone', `${country.dial}${nationalNumber(phone)}`);
@@ -351,7 +356,7 @@ export default function WinterCampaignView() {
         loadCaptcha();
         return;
       }
-      navigate('/winter-carnival/spin');
+      navigate(res.data?.results?.spinPath || place.spin);
     } catch (err) {
       setLoading(false);
       setFormError(err.response?.data?.message || 'Unable to submit right now. Please try again.');
@@ -770,3 +775,7 @@ export default function WinterCampaignView() {
     </Box>
   );
 }
+
+WinterCampaignView.propTypes = {
+  campaign: PropTypes.string,
+};

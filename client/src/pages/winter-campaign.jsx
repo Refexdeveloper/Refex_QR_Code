@@ -1,17 +1,23 @@
+import PropTypes from 'prop-types';
 import { Helmet } from 'react-helmet-async';
 
 import { WinterCampaignView } from 'src/sections/winter-campaign';
 
 // ----------------------------------------------------------------------
 
-export default function WinterCampaignPage() {
+export default function WinterCampaignPage({ campaign = 'pune' }) {
+  const title = campaign === 'srinagar' ? 'Srinagar Airport Winter Carnival' : 'Refex Winter Carnival';
   return (
     <>
       <Helmet>
-        <title> Refex Winter Carnival </title>
+        <title> {title} </title>
       </Helmet>
 
-      <WinterCampaignView />
+      <WinterCampaignView campaign={campaign} />
     </>
   );
 }
+
+WinterCampaignPage.propTypes = {
+  campaign: PropTypes.string,
+};

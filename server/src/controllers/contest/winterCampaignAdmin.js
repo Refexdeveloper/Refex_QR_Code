@@ -2,6 +2,7 @@ const status = require("../../helpers/Response");
 const winterCampaignAdminService = require("../../services/winterCampaignAdminService");
 const winterSpinService = require("../../services/winterSpinService");
 const winterFormCopy = require("../../services/winterFormCopy");
+const winterCampaigns = require("../../services/winterCampaigns");
 
 module.exports = {
   listSubmissions: async (req, res) => {
@@ -9,6 +10,7 @@ module.exports = {
       const results = await winterCampaignAdminService.listSubmissions(req.query);
       return status.ResponseStatus(res, 200, "OK", results);
     } catch (error) {
+      if (error.status === 400) return status.ResponseStatus(res, 400, error.message);
       console.error("Winter campaign list error:", error);
       return status.ResponseStatus(res, 500, "Unable to load campaign entries.");
     }
@@ -19,6 +21,7 @@ module.exports = {
       const results = await winterCampaignAdminService.listWinners(req.query);
       return status.ResponseStatus(res, 200, "OK", results);
     } catch (error) {
+      if (error.status === 400) return status.ResponseStatus(res, 400, error.message);
       console.error("Winter campaign winners error:", error);
       return status.ResponseStatus(res, 500, "Unable to load winners.");
     }
@@ -31,9 +34,11 @@ module.exports = {
         "Content-Type",
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       );
-      res.setHeader("Content-Disposition", 'attachment; filename="winter-carnival.xlsx"');
+      const place = winterCampaigns.key(req.query.campaign);
+      res.setHeader("Content-Disposition", `attachment; filename="winter-carnival-${place}.xlsx"`);
       return res.send(buffer);
     } catch (error) {
+      if (error.status === 400) return status.ResponseStatus(res, 400, error.message);
       console.error("Winter campaign export error:", error);
       return status.ResponseStatus(res, 500, "Unable to export the list.");
     }
@@ -83,7 +88,7 @@ module.exports = {
 
   getSpinDesk: async (req, res) => {
     try {
-      const result = await winterSpinService.getSpinDesk(req.query.week);
+      const result = await winterSpinService.getSpinDesk(req.query.week, req.query.campaign);
       if (!result.ok) return status.ResponseStatus(res, result.status || 400, result.message);
       return status.ResponseStatus(res, 200, "OK", result.desk);
     } catch (error) {
@@ -94,7 +99,7 @@ module.exports = {
 
   saveSpinSettings: async (req, res) => {
     try {
-      const result = await winterSpinService.saveCampaignSettings(req.body || {});
+      const result = await winterSpinService.saveCampaignSettings(req.body || {}, req.query.campaign);
       if (!result.ok) return status.ResponseStatus(res, result.status || 400, result.message);
       return status.ResponseStatus(res, 200, result.message, result.desk);
     } catch (error) {
@@ -105,7 +110,7 @@ module.exports = {
 
   saveSpinStock: async (req, res) => {
     try {
-      const result = await winterSpinService.saveWeekStock(req.body || {});
+      const result = await winterSpinService.saveWeekStock(req.body || {}, req.query.campaign);
       if (!result.ok) return status.ResponseStatus(res, result.status || 400, result.message);
       return status.ResponseStatus(res, 200, result.message, result.desk);
     } catch (error) {
@@ -116,7 +121,7 @@ module.exports = {
 
   saveFormCopy: async (req, res) => {
     try {
-      const result = await winterFormCopy.saveFormCopy(req.body || {});
+      const result = await winterFormCopy.saveFormCopy(req.body || {}, req.query.campaign);
       if (!result.ok) return status.ResponseStatus(res, result.status || 400, result.message);
       return status.ResponseStatus(res, 200, result.message, { copy: result.copy });
     } catch (error) {

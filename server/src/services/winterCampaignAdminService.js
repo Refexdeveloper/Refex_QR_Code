@@ -10,6 +10,8 @@ const {
   WinterSpinToken,
 } = require("../models");
 const winterSpinService = require("./winterSpinService");
+const winterCampaigns = require("./winterCampaigns");
+const { buildCampaignFilter } = require("./winterCampaignFilters");
 
 const BILLS_DIR = path.join(__dirname, "..", "..", "uploads", "winter-campaign");
 
@@ -50,7 +52,9 @@ function mapBill(bill) {
 }
 
 function prizeLabelFor(entry) {
-  const catalog = winterSpinService.PRIZE_BY_CODE[entry.prize_code];
+  const catalog = winterCampaigns
+    .applyPrizeLabels(winterSpinService.PRIZES, entry.campaign)
+    .find((prize) => prize.code === entry.prize_code);
   return catalog ? catalog.label : entry.prize_label;
 }
 
@@ -59,7 +63,11 @@ function entryForSubmission(submission, entries) {
     entries.find((entry) => entry.submission_id === submission.id) ||
     entries.find((entry) => submission.token && entry.token && entry.token === submission.token) ||
     entries.find(
-      (entry) => entry.outlet && entry.phone === submission.phone && entry.outlet === submission.outlet
+      (entry) =>
+        entry.outlet &&
+        entry.phone === submission.phone &&
+        entry.outlet === submission.outlet &&
+        winterCampaigns.key(entry.campaign) === winterCampaigns.key(submission.campaign)
     ) ||
     null
   );
@@ -70,7 +78,13 @@ function submissionForEntry(entry, submissions) {
   return (
     submissions.find((row) => entry.submission_id && row.id === entry.submission_id) ||
     submissions.find((row) => entry.token && row.token && row.token === entry.token) ||
-    submissions.find((row) => entry.outlet && row.phone === entry.phone && row.outlet === entry.outlet) ||
+    submissions.find(
+      (row) =>
+        entry.outlet &&
+        row.phone === entry.phone &&
+        row.outlet === entry.outlet &&
+        winterCampaigns.key(row.campaign) === winterCampaigns.key(entry.campaign)
+    ) ||
     (samePhone.length === 1 ? samePhone[0] : null)
   );
 }
@@ -120,9 +134,25 @@ function mapPrize(entry) {
   };
 }
 
+async function listWhere(kind, query) {
+  const filter = await buildCampaignFilter(kind, query);
+  if (filter.error) {
+    const error = new Error(filter.error);
+    error.status = 400;
+    throw error;
+  }
+  const searchFields =
+    kind === "winners" ? ["name", "phone", "prize_label"] : ["name", "email", "phone", "outlet"];
+  const clauses = [searchWhere(query.search, searchFields), filter.where].filter(Boolean);
+  const where = { campaign: winterCampaigns.key(query.campaign) };
+  if (kind === "winners") where.is_win = true;
+  if (clauses.length) where[Op.and] = clauses;
+  return where;
+}
+
 async function listSubmissions(query) {
   const { page, limit, offset } = paging(query);
-  const where = searchWhere(query.search, ["name", "email", "phone", "outlet"]);
+  const where = await listWhere("entries", query);
   const { rows, count } = await WinterCampaignSubmission.findAndCountAll({
     where,
     include: [
@@ -163,10 +193,7 @@ async function listSubmissions(query) {
 
 async function listWinners(query) {
   const { page, limit, offset } = paging(query);
-  const where = {
-    is_win: true,
-    ...searchWhere(query.search, ["name", "phone", "prize_label"]),
-  };
+  const where = await listWhere("winners", query);
   const { rows, count } = await WinterSpinEntry.findAndCountAll({
     where,
     order: [["spun_at", "DESC"]],
@@ -229,8 +256,10 @@ function sheetFrom(headers, rows) {
 }
 
 async function buildExport(query) {
+  const entryQuery = query.scope === "winners" ? { ...query, filterField: "", filterOperator: "", filterValue: "" } : query;
+  const winnerQuery = query.scope === "entries" ? { ...query, filterField: "", filterOperator: "", filterValue: "" } : query;
   const submissions = await WinterCampaignSubmission.findAll({
-    where: searchWhere(query.search, ["name", "email", "phone", "outlet"]),
+    where: await listWhere("entries", entryQuery),
     include: [{ model: WinterCampaignBill, as: "bills", attributes: ["original_name", "kind"] }],
     order: [["created_at", "DESC"]],
   });
@@ -262,10 +291,7 @@ async function buildExport(query) {
   });
 
   const winners = await WinterSpinEntry.findAll({
-    where: {
-      is_win: true,
-      ...searchWhere(query.search, ["name", "phone", "prize_label"]),
-    },
+    where: await listWhere("winners", winnerQuery),
     order: [["spun_at", "DESC"]],
   });
   const winnerSubmissions = await loadSubmissionsForEntries(winners);
@@ -335,6 +361,7 @@ async function updateSubmission(id, { name, email, phone }) {
   const clash = await WinterCampaignSubmission.findOne({
     where: {
       id: { [Op.ne]: submission.id },
+      campaign: winterCampaigns.key(submission.campaign),
       outlet: submission.outlet || { [Op.is]: null },
       [Op.or]: [{ email: cleanEmail }, { phone: cleanPhone }],
     },
@@ -348,8 +375,8 @@ async function updateSubmission(id, { name, email, phone }) {
   }
 
   const previousPhone = submission.phone;
-  const previousScope = winterSpinService.spinScopeFor(previousPhone, submission.outlet);
-  const nextScope = winterSpinService.spinScopeFor(cleanPhone, submission.outlet);
+  const previousScope = winterSpinService.spinScopeFor(previousPhone, submission.outlet, submission.campaign);
+  const nextScope = winterSpinService.spinScopeFor(cleanPhone, submission.outlet, submission.campaign);
   const tokenMatch = submission.token ? [{ token: submission.token }] : [];
   try {
     await sequelize.transaction(async (transaction) => {
@@ -405,7 +432,7 @@ async function deleteSubmission(id) {
   if (!submission) return { ok: false, status: 404, message: "Entry not found." };
 
   const bills = submission.bills || [];
-  const scope = winterSpinService.spinScopeFor(submission.phone, submission.outlet);
+  const scope = winterSpinService.spinScopeFor(submission.phone, submission.outlet, submission.campaign);
   const tokenMatch = submission.token ? [{ token: submission.token }] : [];
   await sequelize.transaction(async (transaction) => {
     await WinterCampaignBill.destroy({ where: { submission_id: submission.id }, transaction });

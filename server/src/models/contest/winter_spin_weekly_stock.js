@@ -12,6 +12,11 @@ module.exports = (sequelize) => {
         autoIncrement: true,
         primaryKey: true,
       },
+      campaign: {
+        type: DataTypes.STRING(20),
+        allowNull: false,
+        defaultValue: "pune",
+      },
       week_key: {
         type: DataTypes.STRING(16),
         allowNull: false,
@@ -38,8 +43,8 @@ module.exports = (sequelize) => {
       indexes: [
         {
           unique: true,
-          fields: ["week_key", "prize_code"],
-          name: "winter_spin_week_prize_unique",
+          fields: ["campaign", "week_key", "prize_code"],
+          name: "winter_spin_week_prize_campaign",
         },
       ],
     }

@@ -23,7 +23,10 @@ export default function UserLayout({ children, navItems }) {
     [
       ...sectionSubNav[SECTIONS.qrCode],
       ...(hasPageAccess(user, 'campaign')
-        ? [{ title: 'Winter Carnival', path: '/carnival/review' }]
+        ? [
+            { title: 'Pune', path: '/carnival/pune' },
+            { title: 'Srinagar', path: '/carnival/srinagar' },
+          ]
         : []),
     ];
 

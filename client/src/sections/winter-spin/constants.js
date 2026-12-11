@@ -72,11 +72,27 @@ export const WHEEL_SEGMENTS = [
   },
 ];
 
-export function segmentIndexForCode(code) {
-  const idx = WHEEL_SEGMENTS.findIndex((s) => s.code === code);
+const SRINAGAR_WHEEL_SEGMENTS = WHEEL_SEGMENTS.map((segment) => {
+  if (segment.code === 'win_7000') {
+    return { ...segment, label: '2nd Bumper\nPrize\n₹15,000', badge: '2nd bumper prize' };
+  }
+  if (segment.code === 'win_10000') {
+    return { ...segment, label: '1st Bumper\nPrize\n₹25,000', badge: '1st bumper prize' };
+  }
+  return segment;
+});
+
+export function segmentsFor(campaign) {
+  return campaign === 'srinagar' ? SRINAGAR_WHEEL_SEGMENTS : WHEEL_SEGMENTS;
+}
+
+export function segmentIndexForCode(code, campaign = 'pune') {
+  const segments = segmentsFor(campaign);
+  const idx = segments.findIndex((s) => s.code === code);
   return idx >= 0 ? idx : 0;
 }
 
-export function getPrizeMeta(code) {
-  return WHEEL_SEGMENTS.find((s) => s.code === code) || WHEEL_SEGMENTS[0];
+export function getPrizeMeta(code, campaign = 'pune') {
+  const segments = segmentsFor(campaign);
+  return segments.find((s) => s.code === code) || segments[0];
 }

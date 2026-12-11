@@ -120,8 +120,10 @@ export default function Router() {
           path: 'carnival',
           element: <PrivateRoute allowedPage="campaign" element={<Outlet />} />,
           children: [
-            { element: <Navigate to="/carnival/review" />, index: true },
-            { path: 'review', element: <WinterCampaignReviewPage /> },
+            { element: <Navigate to="/carnival/pune" />, index: true },
+            { path: 'review', element: <Navigate to="/carnival/pune" replace /> },
+            { path: 'pune', element: <WinterCampaignReviewPage /> },
+            { path: 'srinagar', element: <WinterCampaignReviewPage /> },
           ],
         },
         { path: 'campaign', element: <Navigate to="/carnival/review" replace /> },
@@ -166,6 +168,9 @@ export default function Router() {
         { path: 'fly_buy_summer', element: <ContestFormPage /> },
         { path: 'winter_carnival', element: <WinterCampaignPage /> },
         { path: 'winter_campaign', element: <Navigate to="/airport/winter_carnival" replace /> },
+        { path: 'srinagar_carnival', element: <WinterCampaignPage campaign="srinagar" /> },
+        { path: 'pune', element: <WinterCampaignPage /> },
+        { path: 'srinagar', element: <WinterCampaignPage campaign="srinagar" /> },
       ],
     },
     {
@@ -173,6 +178,13 @@ export default function Router() {
       children: [
         { element: <WinterCampaignPage />, index: true },
         { path: 'spin', element: <WinterSpinPage /> },
+      ],
+    },
+    {
+      path: 'srinagar-carnival',
+      children: [
+        { element: <WinterCampaignPage campaign="srinagar" />, index: true },
+        { path: 'spin', element: <WinterSpinPage campaign="srinagar" /> },
       ],
     },
     {
